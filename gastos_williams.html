@@ -198,6 +198,11 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
 .category-detail .hist-item.installment-final{background:var(--green-bg);margin:5px -6px;padding:12px 6px;border-radius:8px;border-bottom-color:transparent}.installment-final .hist-desc,.installment-final .hist-meta,.installment-final .hist-monto{color:var(--green)}.installment-final-label{display:inline-block;margin-top:5px;font-size:10px;font-weight:700;color:var(--green);border:1px solid var(--green-border);border-radius:12px;padding:2px 7px}
 
 #review-card.review-deferred{background:#fff7df;border:1px solid #d7a737}.review-later-label{display:inline-block;background:#fff0b8;color:#785000;border:1px solid #d7a737;border-radius:7px;padding:5px 8px;font-size:12px;font-weight:600;margin-top:5px}.category-pending>summary{background:#fff7df}.bank-pending-row{background:#fffbef}.category-detail .bank-pending-row{padding:12px 6px;margin:0 -6px}#cat-breakdown{font-weight:600}.cat-total{flex-wrap:wrap}.category-detail .v2-secondary{font-size:12px;padding:8px}
+[id$="-expense-type"] select,[id$="-expense-type"] input,#expense-editor select,#expense-editor input{
+  width:100%;padding:10px;font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--border-strong);border-radius:8px;
+}
+.expense-edit-button{flex:none;max-width:5rem;padding:6px;font:inherit;font-size:11px;color:var(--text2);background:var(--surface2);border:1px solid var(--border-strong);border-radius:7px}
+#expense-editor::backdrop{background:rgba(0,0,0,.45)}
 </style>
 </head>
 <body>
@@ -249,8 +254,9 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
       <span class="field-label">Monto</span>
       <div class="monto-wrap">
         <span class="monto-prefix">$</span>
-        <input type="number" id="monto" placeholder="0" inputmode="numeric" min="0" step="1">
+        <input type="number" id="monto" placeholder="0" inputmode="decimal" min="0.01" step="0.01">
       </div>
+      <div id="load-expense-type"></div>
     </div>
 
     <div class="card">
@@ -384,6 +390,7 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
         <span id="hist-total" style="font-size:13px;font-weight:600;color:var(--text)"></span>
       </div>
       <div id="hist-list"><div class="loading-msg">Sin gastos cargados aún.</div></div>
+      <div id="hist-card-expenses"></div>
     </div>
   </div>
 
@@ -406,7 +413,8 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
     <button class="v2-primary" onclick="startReview('ca',catMesKey)">Revisar movimientos de caja de ahorro</button>
   </div>
 
-  <div class="view" id="view-tarjeta"><button class="v2-secondary" onclick="refreshShared()">Actualizar</button><p id="v2-refresh-status" role="status" class="cat-status"></p><div class="card"><label class="field-label" for="tc-mes">Resumen del mes</label><select id="tc-mes" onchange="renderTarjeta()"></select><div class="cat-total"><span>Total del resumen en pesos</span><strong id="tc-total">—</strong></div><p class="cat-status" id="tc-status"></p><button class="v2-primary" id="tc-review" onclick="startReview('tc',document.getElementById('tc-mes').value)">Completar categorías pendientes</button></div><div id="tc-list"></div><div id="tc-usd"></div><button class="v2-secondary" onclick="lockV2()">Olvidar código en este dispositivo</button></div>
+  <div class="view" id="view-tarjeta"><button class="v2-secondary" onclick="refreshShared()">Actualizar</button><p id="v2-refresh-status" role="status" class="cat-status"></p><div class="card"><label class="field-label" for="tc-mes">Resumen del mes</label><select id="tc-mes" onchange="renderTarjeta()"></select><div class="cat-total"><span>Total del resumen en pesos</span><strong id="tc-total">—</strong></div>
+      <p id="tc-family-total" class="cat-status"></p><p class="cat-status" id="tc-status"></p><button class="v2-primary" id="tc-review" onclick="startReview('tc',document.getElementById('tc-mes').value)">Completar categorías pendientes</button></div><div id="tc-list"></div><div id="tc-usd"></div><button class="v2-secondary" onclick="lockV2()">Olvidar código en este dispositivo</button></div>
   <div class="view" id="view-revision"><div class="card"><h2 id="review-heading" class="v2-heading">Revisar</h2><p id="review-count" role="status" class="cat-status"></p></div><div class="card" id="review-card"></div><button class="v2-secondary" onclick="exportReview()">Descargar respaldo de la revisión</button></div>
   <div class="view" id="view-cuotas"><button class="v2-secondary" onclick="refreshShared()">Actualizar</button><p id="cuotas-refresh-status" role="status" class="cat-status"></p><div class="card"><h2 class="v2-heading">Cuotas pendientes</h2><div class="cat-total"><span>Total por pagar en pesos</span><strong id="cuotas-total">—</strong></div><p id="cuotas-total-usd" class="v2-heading" hidden></p><p id="cuotas-status" class="cat-status"></p><p id="cuotas-basis" class="cat-status"></p></div><div id="cuotas-list"></div></div>
   <!-- ═══ MODAL PRESUPUESTO ═══ -->
@@ -423,6 +431,16 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
 
 </div><!-- /app -->
 
+<dialog id="expense-editor" style="width:min(90vw,420px);border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--text)">
+  <form id="expense-editor-form">
+    <h3>Editar importe familiar</h3>
+    <p id="expense-editor-original"></p>
+    <div id="expense-editor-fields"></div>
+    <p id="expense-editor-status" class="cat-status" role="status"></p>
+    <button class="v2-primary" type="submit">Guardar</button>
+    <button class="v2-secondary" type="button" onclick="document.getElementById('expense-editor').close()">Cancelar</button>
+  </form>
+</dialog>
 <script>
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyxcCksWGSOUJTYuYENNJakKwlOMlLo58X76fv5_gCfCK_FbttDphb8hfL3EYjExvr2/exec';
 
@@ -503,6 +521,70 @@ function setCat(btn){
   else{ inp.classList.remove('visible'); catSel=btn.dataset.cat; }
 }
 
+function familyAmount(expense,original=expense.monto){
+  return expense.familyAmount ?? Number(original);
+}
+
+function expenseFields(prefix,value=null){
+  const partial=value!=null;
+  return `<label class="field-label" for="${prefix}-type">Tipo de gasto</label>
+  <select id="${prefix}-type" onchange="toggleExpenseAmount('${prefix}')">
+    <option value="total">Gasto total</option>
+    <option value="partial" ${partial?'selected':''}>Gasto parcial</option>
+  </select>
+  <div id="${prefix}-amount-wrap" ${partial?'':'hidden'}>
+    <label class="field-label" for="${prefix}-amount">Importe familiar</label>
+    <input id="${prefix}-amount" type="number" min="0" step="0.01" inputmode="decimal" value="${partial?Number(value):''}">
+  </div>`;
+}
+
+function toggleExpenseAmount(prefix){
+  document.getElementById(prefix+'-amount-wrap').hidden=document.getElementById(prefix+'-type').value!=='partial';
+}
+
+function readFamilyAmount(prefix,original){
+  if(document.getElementById(prefix+'-type').value==='total')return null;
+  const raw=document.getElementById(prefix+'-amount').value;
+  const value=Number(raw),cents=Math.round(value*100);
+  if(!raw||!Number.isSafeInteger(cents)||cents<0||cents>=Math.round(original*100)||Math.abs(value*100-cents)>1e-6)
+    throw Error('Ingresá un importe familiar entre cero y el importe original, con hasta dos decimales.');
+  return value;
+}
+
+let partialDraft=null, savingPartial=false;
+async function savePartialExpense(gasto,errEl){
+  if(savingPartial)return;
+  if(!v2Access&&!V2_LOCAL){showAccess();errEl.textContent='Ingresá el código y tocá Guardar nuevamente.';errEl.classList.add('visible');return;}
+  if(partialDraft&&JSON.stringify(partialDraft.gasto)!==JSON.stringify(gasto)){
+    errEl.textContent='Hay un guardado sin confirmar. Volvé a los valores anteriores y reintentá, o verificá el historial.';
+    errEl.classList.add('visible');return;
+  }
+  partialDraft ||= {gasto,id:'manual-'+crypto.randomUUID()};
+  savingPartial=true;
+  try{
+    const j=await v2Call('saveExpense',{...gasto,id:partialDraft.id});
+    v2=j;setLocal('gastos_bw',j.rows);partialDraft=null;
+    showExpenseSaved(gasto,familyAmount(gasto));
+    setSyncDot('ok');
+    document.getElementById('s-sync').className='sync-status ok';
+    document.getElementById('s-sync').textContent='✓ Guardado en Google Sheets';
+  }catch(error){
+    if(!error.uncertain&&!partialDraft.uncertain)partialDraft=null;
+    if(error.uncertain)partialDraft.uncertain=true;
+    errEl.textContent=error.uncertain?'No se pudo confirmar. Reintentá con los mismos datos para evitar duplicados.':error.message;
+    errEl.classList.add('visible');
+  }finally{savingPartial=false;}
+}
+
+function showExpenseSaved(gasto,amount){
+  document.getElementById('s-monto').textContent=fmt(amount);
+  document.getElementById('s-detalle').textContent=gasto.cat+' · '+gasto.medio+' · '+gasto.quien+(gasto.nota?' · '+gasto.nota:'');
+  document.getElementById('s-sync').className='sync-status';
+  document.getElementById('s-sync').textContent='Sincronizando...';
+  document.getElementById('view-cargar').style.display='none';
+  document.getElementById('success-view').classList.add('visible');
+}
+
 async function guardarGasto(){
   const monto=parseFloat(document.getElementById('monto').value);
   const nota=document.getElementById('nota').value.trim();
@@ -514,6 +596,14 @@ async function guardarGasto(){
   if(!cat){ errEl.textContent='Seleccioná una categoría.'; errEl.classList.add('visible'); return; }
   if(catSel==='__nueva__'&&!catPersonalizada.trim()){ errEl.textContent='Escribí el nombre de la categoría.'; errEl.classList.add('visible'); document.getElementById('nueva-cat-input').focus(); return; }
 
+  let importeFamiliar;
+  try{importeFamiliar=readFamilyAmount('load-expense',monto);}
+  catch(e){errEl.textContent=e.message;errEl.classList.add('visible');return;}
+  if(importeFamiliar!==null||partialDraft){
+    await savePartialExpense({fecha,quien,monto,cat,medio:medioSel,nota,familyAmount:importeFamiliar},errEl);
+    return;
+  }
+
   try{await createCategory(cat);}catch(e){errEl.textContent=e.message;errEl.classList.add('visible');return;}
   const cruzable=medioSel!=='Efectivo';
   const gasto={fecha,quien,monto,cat,medio:medioSel,cruzable,nota,ts:Date.now()};
@@ -522,12 +612,7 @@ async function guardarGasto(){
   local.unshift(gasto);
   setLocal('gastos_bw',local.slice(0,500));
 
-  document.getElementById('s-monto').textContent=fmt(monto);
-  document.getElementById('s-detalle').textContent=cat+' · '+medioSel+' · '+quien+(nota?' · '+nota:'');
-  document.getElementById('s-sync').className='sync-status';
-  document.getElementById('s-sync').textContent='Sincronizando...';
-  document.getElementById('view-cargar').style.display='none';
-  document.getElementById('success-view').classList.add('visible');
+  showExpenseSaved(gasto,monto);
 
   setSyncDot('syncing');
   try{
@@ -550,6 +635,7 @@ function nuevoGasto(){
   document.getElementById('success-view').classList.remove('visible');
   document.getElementById('view-cargar').style.display='';
   document.getElementById('monto').value='';
+  document.getElementById('load-expense-type').innerHTML=expenseFields('load-expense');
   document.getElementById('nota').value='';
   document.getElementById('fecha').value=today();
   document.querySelectorAll('.cat-btn,.toggle-btn').forEach(b=>b.classList.remove('active'));
@@ -568,42 +654,77 @@ function nuevoGasto(){
 
 // ── Historial ──────────────────────────────────────────────────────────────
 async function renderHistorial(){
-  document.getElementById('hist-list').innerHTML='<div class="loading-msg"><i class="ti ti-loader" style="animation:pulse 1s infinite"></i> Cargando...</div>';
-  document.getElementById('hist-total').textContent='';
-
-  let gastos=[];
-  // Mostrar cache al instante
-  const cached=getLocal('gastos_bw',[]);
-  if(cached.length) renderHistList(cached);
-
-  // Actualizar del Sheet en background
+  const list=document.getElementById('hist-list');
+  list.textContent='Cargando…';
+  document.getElementById('hist-total').textContent='—';
+  document.getElementById('hist-card-expenses').innerHTML='';
+  if(!v2Access&&!V2_LOCAL){list.textContent='Ingresá el código para ver y editar los gastos.';showAccess();return;}
   try{
-    const res=await fetch(APPS_SCRIPT_URL+'?leer=1',{redirect:'follow'});
-    const json=await res.json();
-    if(json.status==='ok'&&json.rows){
-      json.rows.forEach(g=>{ g.fecha=normFecha(g.fecha); });
-      gastos=json.rows;
-      setLocal('gastos_bw',gastos);
-    }
-  }catch(e){
-    gastos=cached;
-  }
+    const state=V2_LOCAL?{...v2,rows:getLocal('gastos_bw',[])}:await v2Call('state');
+    v2=state;v2Ready=true;setLocal('gastos_bw',state.rows);
+    renderHistList(state.rows);
+    renderCardExpenseHistory();
+  }catch(error){list.textContent=error.message;}
+}
 
-  if(!gastos.length){
-    document.getElementById('hist-list').innerHTML='<div class="loading-msg">Sin gastos cargados aún.</div>';
-    return;
-  }
+let expenseEdit=null;
+function editExpense(id,source){
+  const row=source==='app'?v2.rows?.find(g=>g.id===id):v2.records.find(r=>r.id===id);
+  if(!row)return;
+  const value=source==='app'?row.familyAmount:effective(row).familyAmount;
+  const linked=source==='app'?Object.values(v2.reviews).find(d=>d.action==='link'&&d.appId===id):null;
+  const original=source==='app'?row.monto:row.amount;
+  const maximum=Math.min(original,v2.records.find(r=>r.id===linked?.id)?.amount??original);
+  expenseEdit={id,original,maximum,value:value??null};
+  document.getElementById('expense-editor-original').textContent='Importe original: '+money(original,row.currency||'ARS');
+  document.getElementById('expense-editor-fields').innerHTML=expenseFields('edit-expense',value);
+  document.getElementById('expense-editor-status').textContent='';
+  document.getElementById('expense-editor').showModal();
+}
 
-  // Ordenar por fecha desc
-  gastos.sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
-  renderHistList(gastos);
+async function saveExpenseEdit(event){
+  event.preventDefault();
+  const form=event.currentTarget,status=document.getElementById('expense-editor-status');
+  const button=form.querySelector('[type=submit]');
+  if(button.disabled||!expenseEdit)return;
+  button.disabled=true;
+  try{
+    const value=readFamilyAmount('edit-expense',expenseEdit.maximum);
+    const state=await v2Call('editExpense',{id:expenseEdit.id,expectedFamilyAmount:expenseEdit.value,familyAmount:value});
+    v2=state;setLocal('gastos_bw',state.rows);
+    document.getElementById('expense-editor').close();
+    renderHistList(state.rows);renderCardExpenseHistory();
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=false;}
+}
+
+function editExpenseButton(id,source){
+  return id?`<button type="button" class="expense-edit-button" data-id="${escapeText(id)}" onclick="editExpense(this.dataset.id,'${source}')">Editar importe</button>`:'';
+}
+
+function renderCardExpenseHistory(){
+  const cards=v2.records.filter(r=>r.source==='tc'&&r.kind==='expense'&&r.amount>0&&!['exclude','link'].includes(v2.reviews[r.id]?.action));
+  const groups=new Map();
+  cards.forEach(r=>{
+    if(!groups.has(r.month))groups.set(r.month,[]);
+    groups.get(r.month).push(r);
+  });
+  document.getElementById('hist-card-expenses').innerHTML=[...groups.keys()].sort().reverse().map(month=>`<details class="category-group">
+    <summary>Resumen de tarjeta · ${monthLabel(month)}</summary>
+    ${groups.get(month).map(r=>{
+      const d=effective(r);
+      return `<div class="hist-item"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div>
+       <div class="hist-meta">${escapeText(r.date)}${d.familyAmount!=null?' · Original '+money(r.amount,r.currency):''}</div></div>
+       <div class="hist-monto">${money(familyAmount(d,r.amount),r.currency)}</div>${editExpenseButton(r.id,'card')}</div>`;
+    }).join('')}
+  </details>`).join('');
 }
 
 function renderHistList(gastos){
   const sorted=[...gastos].sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
-  const total=sorted.reduce((s,g)=>s+(Number(g.monto)||0),0);
+  const total=sorted.reduce((s,g)=>s+(familyAmount(g)||0),0);
   document.getElementById('hist-total').textContent=fmt(total);
-  document.getElementById('hist-list').innerHTML=sorted.slice(0,50).map(g=>{
+  document.getElementById('hist-list').innerHTML=sorted.map(g=>{
     const icon=CAT_ICONS[g.cat]||'ti-receipt';
     const ef=g.medio==='Efectivo';
     return `<div class="hist-item">
@@ -612,7 +733,8 @@ function renderHistList(gastos){
         <div class="hist-desc">${escapeText(g.cat)}${g.nota?' · '+escapeText(g.nota):''}</div>
         <div class="hist-meta">${escapeText(g.quien)} · ${escapeText(g.fecha)}<span class="hist-pill ${ef?'ef':''}">${escapeText(g.medio||'Efectivo')}</span></div>
       </div>
-      <div class="hist-monto">${fmt(Number(g.monto)||0)}</div>
+      <div class="hist-monto">${fmt(familyAmount(g))}${g.familyAmount!=null?`<div class="hist-meta">Original ${fmt(g.monto)}</div>`:''}</div>
+      ${editExpenseButton(g.id,'app')}
     </div>`;
   }).join('');
 }
@@ -628,6 +750,7 @@ function cambiarMes(d){
 async function renderPresupuesto(){
   document.getElementById('pres-mes-label').textContent=MESES[presMes]+' '+presAnio;
   document.getElementById('pres-bars').innerHTML='<div class="loading-msg"><i class="ti ti-loader" style="animation:pulse 1s infinite"></i> Cargando...</div>';
+  if(!v2Access&&!V2_LOCAL){document.getElementById('pres-bars').textContent='Ingresá el código para ver los gastos familiares.';showAccess();return;}
 
   // Cargar presupuesto del mes del Sheet
   const mesKey=String(presAnio)+'-'+String(presMes+1).padStart(2,'0');
@@ -650,8 +773,7 @@ async function renderPresupuesto(){
 
   // Actualizar del Sheet en background
   try{
-    const res=await fetch(APPS_SCRIPT_URL+'?leer=1',{redirect:'follow'});
-    const json=await res.json();
+    const json=V2_LOCAL?{status:'ok',rows:getLocal('gastos_bw',[])}:await v2Call('expenseRows');
     if(json.status==='ok'&&json.rows){
       // Guardar todos en cache general
       setLocal('gastos_bw', json.rows);
@@ -671,7 +793,7 @@ async function renderPresupuesto(){
   let totalCA=0, totalTarj=0;
   const totCat=Object.create(null);
   gastosMes.forEach(g=>{
-    const m=Number(g.monto||0);
+    const m=familyAmount(g);
     const medio=g.medio||'Efectivo';
     if(MEDIOS_TARJ.includes(medio)) totalTarj+=m;
     else totalCA+=m;
@@ -807,7 +929,7 @@ function agruparCategorias(rows,mes){
   rows.forEach(g=>{
     const fecha=normFecha(g.fecha);
     if(!fecha.startsWith(mes+'-')||g.medio==='Tarjeta crédito') return;
-    const monto=Number(g.monto);
+    const monto=familyAmount(g);
     if(!Number.isFinite(monto)) return;
     const cat=String(g.cat||'Sin categoría');
     if(!groups.has(cat)) groups.set(cat,{cat,total:0,gastos:[]});
@@ -865,13 +987,13 @@ function authPanel(){return `<div class="card"><h3 class="v2-heading">Abrir res�
 function showAccess(){document.getElementById('v2-access-panel').innerHTML=authPanel();document.getElementById('v2-access-panel').hidden=false;document.getElementById('v2-access')?.focus();}
 async function unlockV2(){
  const input=document.getElementById('v2-access'),button=document.getElementById('v2-unlock');v2Access=input.value.trim();button.disabled=true;
- try{await loadV2(true);if(!v2Ready)throw Error(v2LoadError);setLocal('gw_access_code',v2Access);document.getElementById('v2-access-panel').hidden=true;renderTarjeta();renderCuotas();renderBank();if(v2PendingReview){const p=v2PendingReview;v2PendingReview=null;startReview(p.source,p.month);}if(document.getElementById('view-revision').classList.contains('active'))renderReview();if(document.getElementById('view-categorias').classList.contains('active'))renderCategorias();}
+ try{await loadV2(true);if(!v2Ready)throw Error(v2LoadError);setLocal('gw_access_code',v2Access);document.getElementById('v2-access-panel').hidden=true;renderTarjeta();renderCuotas();renderBank();if(v2PendingReview){const p=v2PendingReview;v2PendingReview=null;startReview(p.source,p.month);}if(document.getElementById('view-revision').classList.contains('active'))renderReview();if(document.getElementById('view-categorias').classList.contains('active'))renderCategorias();if(document.getElementById('view-historial').classList.contains('active'))renderHistorial();if(document.getElementById('view-presupuesto').classList.contains('active'))renderPresupuesto();}
  catch(e){document.getElementById('v2-access-error').textContent=e.message;}finally{button.disabled=false;}
 }
 function lockV2(){
  v2Access='';v2Ready=false;v2={records:[],statements:[],categories:[],reviews:{}};reviewCurrent='';
  document.getElementById('cuotas-list').innerHTML='';document.getElementById('cuotas-total').textContent='—';document.getElementById('cuotas-total-usd').textContent='';document.getElementById('cuotas-total-usd').hidden=true;document.getElementById('cuotas-status').textContent='';document.getElementById('cuotas-basis').textContent='';
- localStorage.removeItem('gw_access_code');localStorage.removeItem(v2Key);document.getElementById('tc-list').innerHTML='';document.getElementById('tc-usd').innerHTML='';document.getElementById('bank-list').innerHTML='';document.getElementById('unmatched-app').innerHTML='';document.getElementById('review-card').innerHTML='';document.getElementById('review-count').textContent='';document.getElementById('tc-total').textContent='—';showAccess();switchTab('tarjeta');
+ localStorage.removeItem('gw_access_code');localStorage.removeItem(v2Key);document.getElementById('tc-list').innerHTML='';document.getElementById('tc-usd').innerHTML='';document.getElementById('bank-list').innerHTML='';document.getElementById('unmatched-app').innerHTML='';document.getElementById('review-card').innerHTML='';document.getElementById('review-count').textContent='';document.getElementById('tc-total').textContent='—';document.getElementById('tc-family-total').textContent='';showAccess();switchTab('tarjeta');
 }
 async function signedParams(action,payload){
  if(!v2Access)throw Error('Ingresá el código para abrir los resúmenes.');
@@ -891,13 +1013,27 @@ function refreshCatalog(){
 }
 async function v2Call(action,payload={}){
  if(V2_LOCAL){
+  if(action==='expenseRows')return {status:'ok',version:2,rows:getLocal('gastos_bw',[])};
+  if(action==='saveExpense'){
+   const rows=getLocal('gastos_bw',[]);
+   if(!rows.some(g=>g.id===payload.id))rows.push(payload);
+   setLocal('gastos_bw',rows);
+   return {status:'ok',version:2,...v2,rows};
+  }
+  if(action==='editExpense'){
+   const rows=getLocal('gastos_bw',[]),row=rows.find(g=>g.id===payload.id);
+   if(row)row.familyAmount=payload.familyAmount;
+   else v2.reviews[payload.id]={...v2.reviews[payload.id],familyAmount:payload.familyAmount};
+   setLocal('gastos_bw',rows);setLocal(v2Key,v2);
+   return {status:'ok',version:2,...v2,rows};
+  }
   if(action==='state')return {status:'ok',version:2,...v2};
   if(action==='category'){if(!v2.categories.some(c=>categoryKey(c)===categoryKey(payload.name)))v2.categories.push(payload.name);}
   if(action==='review'){
    const prev=v2.reviews[payload.id];if((prev?.revision||0)!==payload.expectedRevision)throw Error('Este movimiento cambió. Actualizá antes de resolverlo.');
    v2.reviews[payload.id]={...payload,revision:(prev?.revision||0)+1,updatedAt:new Date().toISOString()};
    if(payload.action==='create'){
-    const r=v2.records.find(r=>r.id===payload.id);const rows=getLocal('gastos_bw',[]);rows.push({id:'review-'+r.id,fecha:r.date,quien:payload.person,monto:r.amount,cat:payload.category,medio:payload.medium,nota:payload.note||r.description});setLocal('gastos_bw',rows);
+    const r=v2.records.find(r=>r.id===payload.id);const rows=getLocal('gastos_bw',[]);rows.push({id:'review-'+r.id,fecha:r.date,quien:payload.person,monto:r.amount,familyAmount:payload.familyAmount,cat:payload.category,medio:payload.medium,nota:payload.note||r.description});setLocal('gastos_bw',rows);
    }
   }
   localStorage.setItem(v2Key,JSON.stringify(v2));return {status:'ok',version:2,...v2};
@@ -905,7 +1041,9 @@ async function v2Call(action,payload={}){
  const params=await signedParams(action,payload);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  let j,res;
- try{res=await fetch(APPS_SCRIPT_URL+'?'+params,{redirect:'follow',signal:controller.signal,cache:'no-store'});j=await res.json();}
+ const read=['state','expenseRows'].includes(action);
+ const url=read?APPS_SCRIPT_URL+'?'+params:APPS_SCRIPT_URL;
+ try{res=await fetch(url,{...(read?{}:{method:'POST',body:params}),redirect:'follow',signal:controller.signal,cache:'no-store'});j=await res.json();}
  catch(cause){const error=Error('Se interrumpió la conexión.');error.uncertain=true;throw error;}
  finally{clearTimeout(timer);}
  if(!res.ok||j.status!=='ok'||j.version!==2)throw Error(j.error||'Falta activar la actualización del Sheet.');return j;
@@ -935,16 +1073,20 @@ async function createCategory(name,origin='load'){
  const j=await v2Call('category',{name:clean});v2.categories=j.categories;refreshCatalog();return clean;
 }
 async function createFromLoad(){const e=document.getElementById('category-message');try{const name=await createCategory(document.getElementById('nueva-cat-input').value);catSel=name;catPersonalizada='';document.getElementById('nueva-cat-input').classList.remove('visible');refreshCatalog();e.textContent=V2_LOCAL?'Categoría creada en esta vista previa.':'Categoría disponible para Boris y Flor.';}catch(err){e.textContent=err.message;}}
-function effective(r){const d=v2.reviews[r.id];return {...r,category:d?.category||r.category,note:d?.note||r.note,decision:d};}
+function effective(r){
+ const d=v2.reviews[r.id],g=d?.action==='link'?v2.rows?.find(g=>g.id===d.appId):d?.action==='create'?v2.rows?.find(g=>g.id==='review-'+r.id):null;
+ const amount=r.kind==='expense'?(g?g.familyAmount:d?.action==='defer'?d.historicalFamilyAmount:d?.familyAmount):null;
+ return {...r,category:d?.category||r.category,note:d?.note||r.note,decision:d,familyAmount:amount};
+}
 function recordGroups(records,currency='ARS'){
- const groups=new Map();records.filter(r=>r.currency===currency).map(effective).forEach(r=>{const c=r.category||'Sin categoría';if(!groups.has(c))groups.set(c,{cat:c,total:0,rows:[]});groups.get(c).total+=r.amount;groups.get(c).rows.push(r);});return [...groups.values()].sort((a,b)=>b.total-a.total);
+ const groups=new Map();records.filter(r=>r.currency===currency).map(effective).forEach(r=>{const c=r.category||'Sin categoría';if(!groups.has(c))groups.set(c,{cat:c,total:0,rows:[]});groups.get(c).total+=r.familyAmount??r.amount;groups.get(c).rows.push(r);});return [...groups.values()].sort((a,b)=>b.total-a.total);
 }
 function isLastInstallment(value){
  const parts=String(value||'').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
  return !!parts&&Number(parts[1])>0&&Number(parts[1])===Number(parts[2]);
 }
 function groupHTML(records,currency='ARS'){
- return recordGroups(records,currency).map(g=>`<details class="category-group"><summary><span class="category-name"><span class="category-label"><i class="ti ${CAT_ICONS[g.cat]||'ti-tag'}"></i><span>${escapeText(g.cat)}</span></span><small>${g.rows.length} movimientos</small></span><span class="category-amount">${money(g.total,currency)}</span></summary><div class="category-detail">${g.rows.map(r=>`<div class="hist-item${isLastInstallment(r.installment)?' installment-final':''}"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div>${isLastInstallment(r.installment)?'<span class="installment-final-label">Última cuota</span>':''}<div class="hist-meta">${escapeText(r.date.split('-').reverse().join('/'))} · ${escapeText(r.person||'Sin asignar')}${r.installment?' · Cuota '+escapeText(r.installment):''}${r.card?' · '+escapeText(r.card):''}<br>${escapeText(r.note||r.basis||'')}</div></div><div class="hist-monto">${money(r.amount,currency)}</div></div>`).join('')}</div></details>`).join('');
+ return recordGroups(records,currency).map(g=>`<details class="category-group"><summary><span class="category-name"><span class="category-label"><i class="ti ${CAT_ICONS[g.cat]||'ti-tag'}"></i><span>${escapeText(g.cat)}</span></span><small>${g.rows.length} movimientos</small></span><span class="category-amount">${money(g.total,currency)}</span></summary><div class="category-detail">${g.rows.map(r=>`<div class="hist-item${isLastInstallment(r.installment)?' installment-final':''}"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div>${isLastInstallment(r.installment)?'<span class="installment-final-label">Última cuota</span>':''}<div class="hist-meta">${escapeText(r.date.split('-').reverse().join('/'))} · ${escapeText(r.person||'Sin asignar')}${r.installment?' · Cuota '+escapeText(r.installment):''}${r.card?' · '+escapeText(r.card):''}<br>${escapeText(r.note||r.basis||'')}</div></div><div class="hist-monto">${money(r.familyAmount??r.amount,currency)}${r.familyAmount!=null?`<div class="hist-meta">Original ${money(r.amount,currency)}</div>`: ''}</div></div>`).join('')}</div></details>`).join('');
 }
 function monthLabel(m){return MESES[Number(m.slice(5))-1]+' '+m.slice(0,4);}
 function addStatementMonths(month,offset){
@@ -990,6 +1132,9 @@ function renderTarjeta(){
  document.getElementById('tc-status').textContent=!v2Ready&&!V2_LOCAL?'Falta activar la conexión de los resúmenes en el Sheet.':statement?'Cierre '+statement.closing.split('-').reverse().join('/')+'. Tocá una categoría para abrir el detalle.':'Todavía no hay resúmenes importados.';
  document.getElementById('tc-total').textContent=statement?money(statement.ars):'—';
  document.getElementById('tc-list').innerHTML=groupHTML(rows,'ARS');
+ const cardExpenses=rows.filter(r=>r.kind==='expense'&&r.amount>0&&v2.reviews[r.id]?.action!=='exclude');
+ const familyTotal=cardExpenses.filter(r=>r.currency==='ARS').reduce((total,r)=>total+(effective(r).familyAmount??r.amount),0);
+ document.getElementById('tc-family-total').textContent=statement?'Gastos familiares en pesos · '+money(familyTotal):'';
  const usd=rows.filter(r=>r.currency==='USD');document.getElementById('tc-usd').innerHTML=usd.length?'<h3 class="v2-heading">Dólares · separados del total en pesos</h3>'+groupHTML(usd,'USD'):'';
  document.getElementById('tc-review').disabled=!rows.length||!v2Ready;
 }
@@ -999,7 +1144,7 @@ function renderBank(){
  const rows=v2.records.filter(r=>r.source==='ca'&&r.month===mes);
  const expenses=rows.filter(r=>r.kind==='expense'&&v2.reviews[r.id]?.action!=='exclude');
  const other=rows.filter(r=>!expenses.includes(r)).map(r=>({...r,category:r.kind==='income'?'Ingresos':r.kind==='card_payment'?'Pagos de tarjeta':r.category,decision:null}));
- document.getElementById('bank-list').innerHTML=rows.length?'<h3 class="v2-heading">Débitos para revisar o clasificar · '+money(expenses.reduce((s,r)=>s+r.amount,0))+'</h3>'+groupHTML(expenses)+'<details class="category-group"><summary>Ingresos, pagos de tarjeta y movimientos apartados</summary>'+other.map(r=>`<div class="hist-item"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div><div class="hist-meta">${escapeText(r.date)} · ${escapeText(r.category)}</div></div><div class="hist-monto">${money(r.amount)}</div></div>`).join('')+'</details>':'<p class="cat-status">No hay extracto importado para este mes.</p>';
+ document.getElementById('bank-list').innerHTML=rows.length?'<h3 class="v2-heading">Débitos para revisar o clasificar · '+money(expenses.reduce((s,r)=>s+(effective(r).familyAmount??r.amount),0))+'</h3>'+groupHTML(expenses)+'<details class="category-group"><summary>Ingresos, pagos de tarjeta y movimientos apartados</summary>'+other.map(r=>`<div class="hist-item"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div><div class="hist-meta">${escapeText(r.date)} · ${escapeText(r.category)}</div></div><div class="hist-monto">${money(r.amount)}</div></div>`).join('')+'</details>':'<p class="cat-status">No hay extracto importado para este mes.</p>';
 }
 function candidates(r){
  if(r.currency!=='ARS'||r.amount<=0)return [];
@@ -1029,6 +1174,15 @@ function debitDefaults(r,decision={}){
  const knownOwner=['Boris','Flor'].includes(owner)?owner:'';
  return {person:decision.person||knownOwner||r.person||'',medium:decision.medium||(debit?'Tarjeta débito':''),hint:!decision.person&&knownOwner?'Sugerido por la tarjeta terminada en '+card.split('X')[1]+'. Podés cambiarlo.':''};
 }
+function useMatchedExpenseAmount(){
+ const id=document.getElementById('review-match').value;
+ const r=v2.records.find(r=>r.id===reviewCurrent);
+ const match=r&&candidates(r).find(g=>g._id===id);
+ const amount=match?.familyAmount??v2.reviews[reviewCurrent]?.familyAmount??null;
+ document.getElementById('review-expense-type').value=amount==null?'total':'partial';
+ document.getElementById('review-expense-amount').value=amount??'';
+ toggleExpenseAmount('review-expense');
+}
 function renderReview(){
  if(!v2Ready&&!V2_LOCAL){showAccess();return;}
  const rows=reviewRows(),all=v2.records.filter(r=>r.source===reviewSource&&r.month===reviewMonth&&r.kind==='expense'&&r.currency==='ARS'&&r.amount>0);
@@ -1041,11 +1195,12 @@ function renderReview(){
  if(!r){target.innerHTML=`<h3>${rows.length?'Dejaste '+rows.length+' para después':'Terminaste esta revisión'}</h3><p class="cat-status">${rows.length?'Siguen pendientes. Podés retomarlos cuando quieras.':'Los movimientos revisados conservan su categoría y detalle.'}</p>${rows.length?'<button class="v2-primary" onclick="reviewSkipped.clear();renderReview()">Retomar pendientes</button>':''}`;return;}
  const d=v2.reviews[r.id]||{},matches=candidates(r),defaults=debitDefaults(r,d);
  target.innerHTML=`${d.action==='defer'?'<p class="review-later-label">Dejado para después</p><p class="cat-status">Este gasto sigue pendiente. Conservamos los datos que habías elegido.</p>':''}<p class="cat-status">${escapeText(r.date.split('-').reverse().join('/'))}${r.person?' · '+escapeText(r.person):''}</p><h2 class="review-amount">${money(r.amount)}</h2><p class="review-description">${escapeText(r.description)}</p><p class="cat-status">${escapeText(r.basis||'')}${r.suggestedCategory?' · Categoría sugerida: '+escapeText(r.suggestedCategory):''}</p>
- ${matches.length?'<label class="field-label" for="review-match">Posibles cargas en la app · confirmar</label><select id="review-match"><option value="">Elegí una coincidencia</option>'+matches.map(m=>`<option value="${escapeText(m._id)}">${escapeText(candidateLabel(m,matches))}</option>`).join('')+'</select>'+(new Set(matches.map(candidateKey)).size<matches.length?'<p class="cat-status">Hay cargas con los mismos datos en la planilla. Vincular elige una sola; las otras copias quedan para revisar.</p>':'')+'<button class="v2-secondary" onclick="resolveReview(\'link\')">Ya está cargado: vincular</button>':'<p class="cat-status">No hay una coincidencia por importe y fecha. Revisá el concepto antes de cargarlo.</p>'}
+ ${matches.length?'<label class="field-label" for="review-match">Posibles cargas en la app · confirmar</label><select id="review-match" onchange="useMatchedExpenseAmount()"><option value="">Elegí una coincidencia</option>'+matches.map(m=>`<option value="${escapeText(m._id)}">${escapeText(candidateLabel(m,matches))}</option>`).join('')+'</select>'+(new Set(matches.map(candidateKey)).size<matches.length?'<p class="cat-status">Hay cargas con los mismos datos en la planilla. Vincular elige una sola; las otras copias quedan para revisar.</p>':'')+'<button class="v2-secondary" onclick="resolveReview(\'link\')">Ya está cargado: vincular</button>':'<p class="cat-status">No hay una coincidencia por importe y fecha. Revisá el concepto antes de cargarlo.</p>'}
  <label class="field-label" for="review-category">Categoría</label><select id="review-category"><option value="">Elegí una categoría</option>${catalog().map(c=>`<option value="${escapeText(c)}" ${d.category===c?'selected':''}>${escapeText(c)}</option>`).join('')}</select>
  <details class="v2-new"><summary>Crear una categoría</summary><input id="review-new-category" placeholder="Nombre de la categoría" maxlength="60"><button class="v2-secondary" onclick="createFromReview()">Crear y usar</button></details>
  <label class="field-label" for="review-note">¿De qué fue?</label><textarea id="review-note" placeholder="Una nota para reconocerlo después">${escapeText(d.note||r.note||'')}</textarea>
  ${r.source==='ca'?'<label class="field-label" for="review-person">¿Quién?</label><select id="review-person"><option value="">Elegí una persona</option>'+['Boris','Flor'].map(p=>'<option'+(p===defaults.person?' selected':'')+'>'+p+'</option>').join('')+'</select>'+(defaults.hint?'<p class="cat-status">'+escapeText(defaults.hint)+'</p>':'')+'<label class="field-label" for="review-medium">Medio de pago</label><select id="review-medium"><option value="">Elegí el medio</option>'+PAYMENT_METHODS.map(m=>'<option'+(m===defaults.medium?' selected':'')+'>'+escapeText(m)+'</option>').join('')+'</select>':''}
+ ${expenseFields('review-expense',d.familyAmount)}
  <button class="v2-primary" onclick="resolveReview('${r.source==='ca'?'create':'classify'}')">${r.source==='ca'?'Cargar gasto en la app':'Guardar categoría'}</button>
  <div class="v2-actions"><button class="v2-secondary" onclick="resolveReview('defer')">Después</button><button class="v2-secondary" onclick="resolveReview('exclude')">Dejar fuera</button></div><p id="review-error" role="status" class="cat-status"></p>`;
 }
@@ -1059,8 +1214,15 @@ async function resolveReview(action){
  if(action==='create'&&(!person||!medium)){e.textContent='Elegí quién y el medio de pago.';return;}
  if(action==='link'&&!appId){e.textContent='Elegí qué carga corresponde a este movimiento.';return;}
  if(action==='exclude'&&!note){e.textContent='Anotá por qué lo dejamos fuera.';return;}
+ let importeFamiliar=null;
+ try{
+  if(action!=='exclude'){
+   const linked=action==='link'?candidates(r).find(g=>g._id===appId):null;
+   importeFamiliar=readFamilyAmount('review-expense',Math.min(r.amount,linked?.monto??r.amount));
+  }
+ }catch(err){e.textContent=err.message;return;}
  reviewBusy=true;targetDisable(true);e.textContent='Guardando…';
- try{const j=await saveReviewChecked({id:r.id,action,category,note,appId,person,medium,expectedRevision:d?.revision||0},()=>{e.textContent='La respuesta está demorando. Comprobando si ya se guardó…';});v2=j;if(j.rows)setLocal('gastos_bw',j.rows);if(action==='defer')reviewSkipped.add(r.id);renderReview();}
+ try{const j=await saveReviewChecked({id:r.id,action,category,note,appId,person,medium,familyAmount:importeFamiliar,expectedRevision:d?.revision||0},()=>{e.textContent='La respuesta está demorando. Comprobando si ya se guardó…';});v2=j;if(j.rows)setLocal('gastos_bw',j.rows);if(action==='defer')reviewSkipped.add(r.id);renderReview();}
  catch(err){e.textContent=(err.uncertain?'':'No se guardó: ')+err.message;}finally{reviewBusy=false;targetDisable(false);}
 }
 function targetDisable(disabled){document.querySelectorAll('#review-card button').forEach(b=>b.disabled=disabled);}
@@ -1118,9 +1280,9 @@ function bankMonthlyLedger(data,apps,month){
  proposals.forEach(id=>consumed.add(id));
  const entries=bank.map(r=>{
   const d=reviews[r.id]||{},confirmed=explicit.has(r.id),g=byId.get(explicit.get(r.id)||proposals.get(r.id)),suggestion=debitDefaults(r,d);
-  return {id:r.id,month:r.month,date:r.date,cents:cents(r.amount),category:confirmed?(g?.cat||d.category||'Sin categoría'):'Sin categoría',description:confirmed?(d.note||g?.nota||r.description):(d.note||r.description),person:g?.quien||d.person||suggestion.person||'Sin asignar',medium:g?.medio||d.medium||suggestion.medium||'',pending:!confirmed,deferred:d.action==='defer',proposal:!confirmed&&g?{id:g._id,note:g.nota||g.cat,date:g.fecha,amount:g.monto,category:g.cat}:null,bankDescription:r.description};
+  return {id:r.id,month:r.month,date:r.date,cents:cents(g?familyAmount(g,r.amount):r.amount),originalAmount:g?.familyAmount!=null?r.amount:null,category:confirmed?(g?.cat||d.category||'Sin categoría'):'Sin categoría',description:confirmed?(d.note||g?.nota||r.description):(d.note||r.description),person:g?.quien||d.person||suggestion.person||'Sin asignar',medium:g?.medio||d.medium||suggestion.medium||'',pending:!confirmed,deferred:d.action==='defer',proposal:!confirmed&&g?{id:g._id,note:g.nota||g.cat,date:g.fecha,amount:g.monto,category:g.cat}:null,bankDescription:r.description};
  });
- app.filter(g=>!consumed.has(g._id)&&g.medio!=='Tarjeta crédito'&&Number.isFinite(Number(g.monto))).forEach(g=>entries.push({id:g._id,month:g.fecha.slice(0,7),date:g.fecha,cents:cents(g.monto),category:String(g.cat||'').trim()||'Sin categoría',description:g.nota||'Sin nota',person:g.quien||'Sin asignar',medium:g.medio||'',pending:false}));
+ app.filter(g=>!consumed.has(g._id)&&g.medio!=='Tarjeta crédito'&&Number.isFinite(Number(g.monto))).forEach(g=>entries.push({id:g._id,month:g.fecha.slice(0,7),date:g.fecha,cents:cents(familyAmount(g)),originalAmount:g.familyAmount!=null?g.monto:null,category:String(g.cat||'').trim()||'Sin categoría',description:g.nota||'Sin nota',person:g.quien||'Sin asignar',medium:g.medio||'',pending:false}));
  const rows=entries.filter(r=>r.month===month),groups=new Map();
  rows.forEach(r=>{r.category=String(r.category||'').trim()||'Sin categoría';if(!groups.has(r.category))groups.set(r.category,{cat:r.category,cents:0,rows:[]});const group=groups.get(r.category);group.cents+=r.cents;group.rows.push(r);});
  if(!groups.has('Sin categoría'))groups.set('Sin categoría',{cat:'Sin categoría',cents:0,rows:[]});
@@ -1133,7 +1295,7 @@ function drawBankHistory(data,apps,month){
  document.getElementById('cat-total').textContent=money(report.total/100);
  document.getElementById('cat-breakdown').textContent='Confirmados: '+money((report.total-report.pendingTotal)/100)+' · Pendientes del extracto: '+money(report.pendingTotal/100)+' ('+report.pendingCount+').';
  document.getElementById('cat-reconciliation').textContent=(report.hasStatement?'Incluye gastos cargados y débitos pendientes. Los ingresos, pagos de tarjeta y movimientos dejados afuera no se suman.':'Todavía no hay extracto importado para este mes: el total incluye los gastos de la app.')+(report.proposalCount?' Hay '+report.proposalCount+' posibles coincidencias con la app: se cuentan una sola vez, en Sin categoría, hasta que las confirmes.':'');
- list.innerHTML=report.groups.map(group=>`<details class="category-group${group.cat==='Sin categoría'?' category-pending':''}" data-category="${escapeText(group.cat)}" ${opened.has(group.cat)?'open':''}><summary><span class="category-name"><span class="category-label"><i class="ti ${CAT_ICONS[group.cat]||'ti-tag'}" aria-hidden="true"></i><span>${escapeText(group.cat)}</span></span><small>${group.rows.length} ${group.rows.length===1?'gasto':'gastos'}</small></span><span class="category-amount">${money(group.cents/100)}</span></summary><div class="category-detail">${group.rows.length?group.rows.sort((a,b)=>b.cents-a.cents||b.date.localeCompare(a.date)).map(r=>`<div class="hist-item${r.pending?' bank-pending-row':''}"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div>${r.pending?'<span class="review-later-label">'+(r.deferred?'Dejado para después':'Pendiente de revisar')+'</span>':''}<div class="hist-meta">${escapeText(r.date.split('-').reverse().join('/'))} · ${escapeText(r.person)}${r.medium?'<br>'+escapeText(r.medium):''}${r.proposal?'<br>Posible carga en la app: '+escapeText(r.proposal.note)+' · '+escapeText(r.proposal.date)+' · '+money(r.proposal.amount)+'. Se cuenta una sola vez; falta confirmar la vinculación.':''}</div>${r.pending?`<button class="v2-secondary" onclick="openBankPending('${escapeText(r.id)}')">Revisar este gasto</button>`:''}</div><div class="hist-monto">${money(r.cents/100)}</div></div>`).join(''):'<p class="cat-status">No hay gastos sin categoría para este mes.</p>'}</div></details>`).join('');
+ list.innerHTML=report.groups.map(group=>`<details class="category-group${group.cat==='Sin categoría'?' category-pending':''}" data-category="${escapeText(group.cat)}" ${opened.has(group.cat)?'open':''}><summary><span class="category-name"><span class="category-label"><i class="ti ${CAT_ICONS[group.cat]||'ti-tag'}" aria-hidden="true"></i><span>${escapeText(group.cat)}</span></span><small>${group.rows.length} ${group.rows.length===1?'gasto':'gastos'}</small></span><span class="category-amount">${money(group.cents/100)}</span></summary><div class="category-detail">${group.rows.length?group.rows.sort((a,b)=>b.cents-a.cents||b.date.localeCompare(a.date)).map(r=>`<div class="hist-item${r.pending?' bank-pending-row':''}"><div class="hist-info"><div class="hist-desc">${escapeText(r.description)}</div>${r.pending?'<span class="review-later-label">'+(r.deferred?'Dejado para después':'Pendiente de revisar')+'</span>':''}<div class="hist-meta">${escapeText(r.date.split('-').reverse().join('/'))} · ${escapeText(r.person)}${r.medium?'<br>'+escapeText(r.medium):''}${r.proposal?'<br>Posible carga en la app: '+escapeText(r.proposal.note)+' · '+escapeText(r.proposal.date)+' · '+money(r.proposal.amount)+'. Se cuenta una sola vez; falta confirmar la vinculación.':''}</div>${r.pending?`<button class="v2-secondary" onclick="openBankPending('${escapeText(r.id)}')">Revisar este gasto</button>`:''}</div><div class="hist-monto">${money(r.cents/100)}${r.originalAmount!=null?`<div class="hist-meta">Original ${money(r.originalAmount)}</div>`:''}</div></div>`).join(''):'<p class="cat-status">No hay gastos sin categoría para este mes.</p>'}</div></details>`).join('');
 }
 async function renderCategorias(){
  const request=++catRequest,month=catMesKey,status=document.getElementById('cat-status');document.getElementById('cat-mes').value=month;
@@ -1151,6 +1313,8 @@ function openBankPending(id){
 
 // ── Init ───────────────────────────────────────────────────────────────────
 document.getElementById('fecha').value=today();
+document.getElementById('load-expense-type').innerHTML=expenseFields('load-expense');
+document.getElementById('expense-editor-form').addEventListener('submit',saveExpenseEdit);
 updateHeaderSub();
 loadV2();
 
@@ -1166,8 +1330,8 @@ loadV2();
       setLocal('presup_'+mesKey, json.presupuestos);
     }
     // Precargar gastos del mes actual en background
-    fetch(APPS_SCRIPT_URL+'?leer=1',{redirect:'follow'})
-      .then(r=>r.json())
+    if(!v2Access)return;
+    v2Call('expenseRows')
       .then(j=>{
         if(j.status==='ok'&&j.rows){
           setLocal('gastos_bw', j.rows);refreshCatalog();
@@ -1185,5 +1349,6 @@ loadV2();
   }catch(e){ setSyncDot('err'); }
 })();
 </script>
+
 </body>
 </html>
