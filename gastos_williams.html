@@ -254,8 +254,9 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
       <span class="field-label">Monto</span>
       <div class="monto-wrap">
         <span class="monto-prefix">$</span>
-        <input type="number" id="monto" placeholder="0" inputmode="decimal" min="0.01" step="0.01">
+        <input type="text" id="monto" aria-label="Monto" placeholder="0,00" inputmode="decimal" autocomplete="off" aria-describedby="monto-help">
       </div>
+      <p id="monto-help" class="hist-meta">Podés usar coma o punto para los centavos.</p>
       <div id="load-expense-fields"></div>
     </div>
 
@@ -521,6 +522,16 @@ function setCat(btn){
   else{ inp.classList.remove('visible'); catSel=btn.dataset.cat; }
 }
 
+function parseExpenseAmount(raw){
+  let value=String(raw??'').trim();
+  if(/^\d+(?:[.,]\d{1,2})?$/.test(value))value=value.replace(',','.');
+  else if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(value))value=value.replaceAll('.','').replace(',','.');
+  else if(/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(value))value=value.replaceAll(',','');
+  else return NaN;
+  const amount=Number(value),cents=Math.round(amount*100);
+  return Number.isSafeInteger(cents)&&Math.abs(amount*100-cents)<1e-6?cents/100:NaN;
+}
+
 function familyAmount(expense,original=expense.monto){
   return expense.familyAmount ?? Number(original);
 }
@@ -534,7 +545,7 @@ function expenseFields(prefix,value=null){
   </select>
   <div id="${prefix}-amount-wrap" ${partial?'':'hidden'}>
     <label class="field-label" for="${prefix}-amount">Importe familiar</label>
-    <input id="${prefix}-amount" type="number" min="0" step="0.01" inputmode="decimal" value="${partial?Number(value):''}">
+    <input id="${prefix}-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${partial?Number(value):''}">
   </div>`;
 }
 
@@ -545,7 +556,7 @@ function toggleExpenseAmount(prefix){
 function readFamilyAmount(prefix,original){
   if(document.getElementById(prefix+'-type').value==='total')return null;
   const raw=document.getElementById(prefix+'-amount').value;
-  const value=Number(raw),cents=Math.round(value*100);
+  const value=parseExpenseAmount(raw),cents=Math.round(value*100);
   if(!raw||!Number.isSafeInteger(cents)||cents<0||cents>=Math.round(original*100)||Math.abs(value*100-cents)>1e-6)
     throw Error('Ingresá un importe familiar entre cero y el importe original, con hasta dos decimales.');
   return value;
@@ -585,14 +596,22 @@ function showExpenseSaved(gasto,amount){
   document.getElementById('success-view').classList.add('visible');
 }
 
+let savingExpense=false;
 async function guardarGasto(){
-  const monto=parseFloat(document.getElementById('monto').value);
+  if(savingExpense)return;
+  savingExpense=true;
+  const button=document.getElementById('submit');button.disabled=true;
+  try{await guardarGastoActual();}
+  finally{savingExpense=false;button.disabled=false;}
+}
+async function guardarGastoActual(){
+  const monto=parseExpenseAmount(document.getElementById('monto').value);
   const nota=document.getElementById('nota').value.trim();
   const fecha=document.getElementById('fecha').value;
   const errEl=document.getElementById('error-msg');
   const cat=catSel==='__nueva__'?catPersonalizada.trim():catSel;
   errEl.classList.remove('visible');
-  if(!monto||monto<=0){ errEl.textContent='Ingresá un monto válido.'; errEl.classList.add('visible'); document.getElementById('monto').focus(); return; }
+  if(!monto||monto<=0){ errEl.textContent='Ingresá un monto mayor a cero, con hasta dos decimales. Podés usar coma o punto.'; errEl.classList.add('visible'); document.getElementById('monto').focus(); return; }
   if(!cat){ errEl.textContent='Seleccioná una categoría.'; errEl.classList.add('visible'); return; }
   if(catSel==='__nueva__'&&!catPersonalizada.trim()){ errEl.textContent='Escribí el nombre de la categoría.'; errEl.classList.add('visible'); document.getElementById('nueva-cat-input').focus(); return; }
 
@@ -1359,3 +1378,4 @@ loadV2();
 
 </body>
 </html>
+
