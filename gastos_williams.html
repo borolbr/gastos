@@ -1122,6 +1122,13 @@ function renderCuotas(){
  usd.hidden=!projection.totals.USD;usd.textContent=projection.totals.USD?'En dólares, por separado: '+money(projection.totals.USD/100,'USD'):'';
  document.getElementById('cuotas-status').textContent=projection.month?(projection.count?projection.count+' cuotas de '+projection.purchases+' compras · '+projection.months.length+' meses por delante.':'No quedan cuotas futuras en el último resumen.'):'Todavía no hay resúmenes importados.';
  document.getElementById('cuotas-basis').textContent=projection.month?'Proyección desde el resumen de '+monthLabel(projection.month)+'. Incluye las cuotas de los meses siguientes; no incluye las que ya figuran en ese resumen. Usa el importe de la última cuota informada y se actualiza al cargar un nuevo resumen.'+(projection.invalid?' Hay '+projection.invalid+' movimientos con datos de cuotas incompletos que no se pudieron proyectar.':''):'';
+ const sourceStatement=v2.statements.find(s=>s.month===projection.month);
+ const warning=sourceStatement?.installmentWarning||'';
+ document.getElementById('cuotas-basis').style.color=warning?'var(--orange)':'';
+ if(warning){
+  document.getElementById('cuotas-status').textContent+=' Proyección parcial: diferencia con el banco.';
+  document.getElementById('cuotas-basis').textContent+=' '+warning;
+ }
  document.getElementById('cuotas-list').innerHTML=projection.months.map(g=>`<details class="category-group"><summary><span class="category-name"><span class="category-label"><i class="ti ti-calendar"></i><span>${monthLabel(g.month)}</span></span><small>${g.rows.length} ${g.rows.length===1?'cuota':'cuotas'}</small></span><span class="category-amount">${g.totals.ARS?money(g.totals.ARS/100):''}${g.totals.ARS&&g.totals.USD?'<br>':''}${g.totals.USD?money(g.totals.USD/100,'USD'):''}</span></summary><div class="category-detail">${g.rows.map(effective).map(r=>`<div class="hist-item${isLastInstallment(r.installment)?' installment-final':''}"><div class="hist-info"><div class="hist-desc">${escapeText(r.note||r.description)}</div>${isLastInstallment(r.installment)?'<span class="installment-final-label">Última cuota</span>':''}<div class="hist-meta">Cuota ${escapeText(r.installment)} · ${escapeText(r.person||'Sin asignar')}${r.card?' · Tarjeta '+escapeText(r.card):''}<br>${escapeText(r.category||'Sin categoría')}${r.note?'<br>'+escapeText(r.description):''}</div></div><div class="hist-monto">${money(r.cents/100,r.currency)}</div></div>`).join('')}</div></details>`).join('');
 }
 function renderTarjeta(){
