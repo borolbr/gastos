@@ -1155,7 +1155,7 @@ function renderTarjeta(){
  const select=document.getElementById('tc-mes');const previous=select.value;const months=[...new Set(v2.statements.map(s=>s.month))].sort().reverse();
  select.innerHTML=months.map(m=>`<option value="${m}">${monthLabel(m)}</option>`).join('');select.value=months.includes(previous)?previous:months[0]||'';
  const mes=select.value,rows=v2.records.filter(r=>r.source==='tc'&&r.month===mes),statement=v2.statements.find(s=>s.month===mes);
- document.getElementById('tc-status').textContent=!v2Ready&&!V2_LOCAL?'Falta activar la conexión de los resúmenes en el Sheet.':statement?'Cierre '+statement.closing.split('-').reverse().join('/')+'. Tocá una categoría para abrir el detalle.':'Todavía no hay resúmenes importados.';
+ document.getElementById('tc-status').textContent=!v2Ready&&!V2_LOCAL?'Falta activar la conexión de los resúmenes en el Sheet.':statement?(statement.sources?.length?statement.sources.map(s=>s.network+': cierre '+s.closing.split('-').reverse().join('/')+(s.due?', vence '+s.due.split('-').reverse().join('/'):'')).join(' · '):'Cierre '+statement.closing.split('-').reverse().join('/'))+'. Tocá una categoría para abrir el detalle.':'Todavía no hay resúmenes importados.';
  document.getElementById('tc-total').textContent=statement?money(statement.ars):'—';
  document.getElementById('tc-list').innerHTML=groupHTML(rows,'ARS');
  const cardExpenses=rows.filter(r=>r.kind==='expense'&&r.amount>0&&v2.reviews[r.id]?.action!=='exclude');
