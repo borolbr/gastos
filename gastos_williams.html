@@ -257,6 +257,7 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
         <input type="text" id="monto" aria-label="Monto" placeholder="0,00" inputmode="decimal" autocomplete="off" aria-describedby="monto-help">
       </div>
       <p id="monto-help" class="hist-meta">Podés usar coma o punto para los centavos.</p>
+      <div id="manual-pending" aria-live="polite"></div>
       <div id="load-expense-fields"></div>
     </div>
 
@@ -562,29 +563,79 @@ function readFamilyAmount(prefix,original){
   return value;
 }
 
-let partialDraft=null, savingPartial=false;
-async function savePartialExpense(gasto,errEl){
-  if(savingPartial)return;
-  if(!v2Access&&!V2_LOCAL){showAccess();errEl.textContent='Ingresá el código y tocá Guardar nuevamente.';errEl.classList.add('visible');return;}
-  if(partialDraft&&JSON.stringify(partialDraft.gasto)!==JSON.stringify(gasto)){
-    errEl.textContent='Hay un guardado sin confirmar. Volvé a los valores anteriores y reintentá, o verificá el historial.';
-    errEl.classList.add('visible');return;
-  }
-  partialDraft ||= {gasto,id:'manual-'+crypto.randomUUID()};
-  savingPartial=true;
+const MANUAL_OUTBOX='gw_manual_outbox_v1';
+function readManualOutbox(){
+  const entries=JSON.parse(localStorage.getItem(MANUAL_OUTBOX)||'[]');
+  if(!Array.isArray(entries))throw Error('No se pudo leer el respaldo del guardado. No se envió otro gasto.');
+  return entries;
+}
+function writeManualOutbox(entries){
+  const text=JSON.stringify(entries);localStorage.setItem(MANUAL_OUTBOX,text);
+  if(localStorage.getItem(MANUAL_OUTBOX)!==text)throw Error('No se pudo conservar el guardado en este dispositivo. No se envió el gasto.');
+}
+function manualFingerprint(g){
+  return JSON.stringify([g.fecha,g.quien,Number(g.monto),String(g.cat).trim().replace(/\s+/g,' ').toLowerCase(),g.medio,g.nota||'',g.familyAmount??null]);
+}
+function renderManualOutbox(){
+  const box=document.getElementById('manual-pending');if(!box)return;
+  box.replaceChildren();
   try{
-    const j=await v2Call('saveExpense',{...gasto,id:partialDraft.id});
-    v2=j;setLocal('gastos_bw',j.rows);partialDraft=null;
-    showExpenseSaved(gasto,familyAmount(gasto));
-    setSyncDot('ok');
-    document.getElementById('s-sync').className='sync-status ok';
-    document.getElementById('s-sync').textContent='✓ Guardado en Google Sheets';
-  }catch(error){
-    if(!error.uncertain&&!partialDraft.uncertain)partialDraft=null;
-    if(error.uncertain)partialDraft.uncertain=true;
-    errEl.textContent=error.uncertain?'No se pudo confirmar. Reintentá con los mismos datos para evitar duplicados.':error.message;
-    errEl.classList.add('visible');
-  }finally{savingPartial=false;}
+    for(const item of readManualOutbox()){
+      const button=document.createElement('button');button.type='button';button.className='btn-secondary';
+      button.textContent='Retomar guardado sin confirmar: '+fmt(item.gasto.monto)+' · '+(item.gasto.nota||item.gasto.cat);
+      button.onclick=()=>restoreManualExpense(item);box.appendChild(button);
+    }
+  }catch(e){box.textContent=e.message;}
+}
+function restoreManualExpense(item){
+  if(savingExpense)return;
+  nuevoGasto();const g=item.gasto;
+  document.getElementById('monto').value=String(g.monto).replace('.',',');
+  document.getElementById('fecha').value=g.fecha;document.getElementById('nota').value=g.nota||'';
+  document.getElementById('load-expense-fields').innerHTML=expenseFields('load-expense',g.familyAmount);
+  setQuien(g.quien);
+  const medium=[...document.querySelectorAll('[data-medio]')].find(b=>b.dataset.medio===g.medio);if(medium)setMedio(medium);
+  catSel=g.cat;catPersonalizada='';refreshCatalog();
+  const err=document.getElementById('error-msg');err.textContent='Datos recuperados. Tocá Guardar: se verificará el mismo gasto, sin crear otra copia.';err.classList.add('visible');
+}
+async function saveManualExpense(gasto,errEl){
+  if(!v2Access&&!V2_LOCAL){showAccess();errEl.textContent='Ingresá el código y tocá Guardar nuevamente.';errEl.classList.add('visible');return;}
+  const run=async()=>{
+    let draft;
+    try{
+      const entries=readManualOutbox(),fingerprint=manualFingerprint(gasto);
+      draft=entries.find(x=>manualFingerprint(x.gasto)===fingerprint);
+      if(!draft){
+        const current=await v2Call('state');
+        const duplicate=(current.rows||[]).find(g=>manualFingerprint(g)===fingerprint);
+        if(duplicate&&!confirm('Ya hay un gasto igual guardado ('+gasto.fecha+' · '+fmt(gasto.monto)+' · '+gasto.quien+'). ¿Es OTRA compra y querés cargarla también?')){
+          errEl.textContent='Ese gasto ya está cargado. No se agregó otra copia.';errEl.classList.add('visible');return;
+        }
+        draft={id:'manual-'+crypto.randomUUID(),gasto};
+        writeManualOutbox([...readManualOutbox(),draft]);
+      }
+      setSyncDot('syncing');renderManualOutbox();
+      let state;
+      try{state=await v2Call('saveExpense',{...draft.gasto,id:draft.id});}
+      catch(error){
+        // A lost response can still mean a successful write. Read back; never invent a new ID.
+        try{const check=await v2Call('state');if((check.rows||[]).some(r=>r.id===draft.id&&manualFingerprint(r)===manualFingerprint(draft.gasto)))state=check;}catch{}
+        if(!state)throw error;
+      }
+      if(!(state.rows||[]).some(r=>r.id===draft.id&&manualFingerprint(r)===manualFingerprint(draft.gasto)))throw Error('El servidor no confirmó el gasto.');
+      v2=state;v2Ready=true;setLocal('gastos_bw',state.rows);refreshCatalog();
+      // If clearing storage fails, the same saved ID remains safe to retry.
+      try{writeManualOutbox(readManualOutbox().filter(x=>x.id!==draft.id));}catch{}
+      renderManualOutbox();showExpenseSaved(gasto,familyAmount(gasto));setSyncDot('ok');
+      document.getElementById('s-sync').className='sync-status ok';
+      document.getElementById('s-sync').textContent='✓ Guardado y confirmado en Google Sheets';
+    }catch(error){
+      setSyncDot('err');renderManualOutbox();
+      errEl.textContent=draft?'No se pudo confirmar el guardado. Conservamos los datos: reintentá desde “Retomar guardado sin confirmar”. '+error.message:error.message;
+      errEl.classList.add('visible');
+    }
+  };
+  if(navigator.locks?.request)await navigator.locks.request('gw-manual-save',run);else await run();
 }
 
 function showExpenseSaved(gasto,amount){
@@ -618,36 +669,7 @@ async function guardarGastoActual(){
   let importeFamiliar;
   try{importeFamiliar=readFamilyAmount('load-expense',monto);}
   catch(e){errEl.textContent=e.message;errEl.classList.add('visible');return;}
-  if(importeFamiliar!==null||partialDraft){
-    await savePartialExpense({fecha,quien,monto,cat,medio:medioSel,nota,familyAmount:importeFamiliar},errEl);
-    return;
-  }
-
-  try{await createCategory(cat);}catch(e){errEl.textContent=e.message;errEl.classList.add('visible');return;}
-  const cruzable=medioSel!=='Efectivo';
-  const gasto={fecha,quien,monto,cat,medio:medioSel,cruzable,nota,ts:Date.now()};
-
-  let local=getLocal('gastos_bw',[]);
-  local.unshift(gasto);
-  setLocal('gastos_bw',local.slice(0,500));
-
-  showExpenseSaved(gasto,monto);
-
-  setSyncDot('syncing');
-  try{
-    const params=new URLSearchParams({fecha,quien,monto,cat,medio:medioSel,cruzable:cruzable?'Sí':'No (efectivo)',nota:nota||''});
-    const res=await fetch(APPS_SCRIPT_URL+'?'+params.toString(),{method:'GET',redirect:'follow'});
-    const json=await res.json();
-    if(json.status==='ok'){
-      setSyncDot('ok');
-      document.getElementById('s-sync').className='sync-status ok';
-      document.getElementById('s-sync').textContent='✓ Guardado en Google Sheets';
-    } else throw new Error();
-  }catch(e){
-    setSyncDot('err');
-    document.getElementById('s-sync').className='sync-status err';
-    document.getElementById('s-sync').textContent='Sin conexión — guardado localmente';
-  }
+  await saveManualExpense({fecha,quien,monto,cat:cat.trim().replace(/\s+/g,' '),medio:medioSel,nota,familyAmount:importeFamiliar},errEl);
 }
 
 function nuevoGasto(){
@@ -1342,6 +1364,7 @@ document.getElementById('fecha').value=today();
 document.getElementById('load-expense-fields').innerHTML=expenseFields('load-expense');
 document.getElementById('expense-editor-form').addEventListener('submit',saveExpenseEdit);
 updateHeaderSub();
+renderManualOutbox();
 loadV2();
 
 // Al arrancar: verificar conexion y cargar presupuesto del mes actual
@@ -1378,4 +1401,5 @@ loadV2();
 
 </body>
 </html>
+
 
