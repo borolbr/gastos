@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gastos">
+<meta name="gw-version" content="2026.12.11.1">
 <title>Gastos Williams</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
 <style>
@@ -215,7 +216,7 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
       <h1>Gastos Williams</h1>
       <p id="header-sub">Cargando...</p>
     </div>
-    <div class="sync-dot" id="sync-dot"></div>
+    <div class="sync-dot" id="sync-dot"></div><button type="button" id="gw-update" style="border:0;background:transparent;color:var(--accent);font-size:11px;padding:5px;cursor:pointer" title="Actualizar aplicación">↻ Actualizar<br><span id="gw-version-label">v2026.12.11.1</span></button>
   </div>
 
   <!-- TABS -->
@@ -1423,6 +1424,48 @@ loadV2();
 })();
 </script>
 
+
+<script>
+(()=>{
+ const version=document.querySelector('meta[name="gw-version"]').content;
+ const button=document.getElementById('gw-update');
+ let checking=false,dirty=false,interacted=false;
+ document.addEventListener('input',()=>{dirty=true;interacted=true;},true);
+ document.addEventListener('change',()=>{dirty=true;interacted=true;},true);
+ document.addEventListener('click',e=>{if(!button.contains(e.target))interacted=true;},true);
+ function navigate(fresh){
+  const url=new URL(location.href);
+  url.searchParams.set('gwv',fresh);
+  url.searchParams.set('gwrefresh',String(Date.now()));
+  location.replace(url.href);
+ }
+ async function check(manual=false){
+  if(checking||(!manual&&document.visibilityState==='hidden'))return;
+  checking=true;
+  try{
+   const url=new URL(location.href);url.searchParams.set('gwcheck',String(Date.now()));url.searchParams.delete('gwrefresh');
+   const response=await fetch(url.href,{cache:'no-store'});
+   if(!response.ok)throw Error('No se pudo comprobar la versión');
+   const html=await response.text();
+   const remote=new DOMParser().parseFromString(html,'text/html').querySelector('meta[name="gw-version"]')?.content;
+   if(!remote)throw Error('No se pudo identificar la versión');
+   if(remote!==version){
+    if(!interacted&&!dirty&&!manual){navigate(remote);return;}
+    button.firstChild.textContent='↻ Nueva versión ';
+    if(manual&&confirm('Hay una nueva versión. Guardá cualquier cambio pendiente antes de actualizar. ¿Actualizar ahora?'))navigate(remote);
+   }else if(manual){
+    if(confirm('Ya tenés la última versión. ¿Recargar igualmente? Guardá antes cualquier cambio pendiente.'))navigate(remote);
+   }
+  }catch(e){if(manual)alert('No se pudo comprobar la actualización. Revisá la conexión e intentá nuevamente.');}
+  finally{checking=false;}
+ }
+ button.addEventListener('click',()=>check(true));
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check();});
+ window.addEventListener('pageshow',()=>check());
+ window.addEventListener('focus',()=>check());
+ check();
+})();
+</script>
 </body>
 </html>
 
