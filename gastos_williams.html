@@ -1214,6 +1214,30 @@ function unresolved(r){
 function startReview(source,month){if(!v2Ready&&!V2_LOCAL){v2PendingReview={source,month};showAccess();return;}reviewSource=source;reviewMonth=month||catMesKey;reviewSkipped=new Set();reviewFocus='';switchTab('revision');}
 function reviewRows(){return v2.records.filter(r=>r.source===reviewSource&&r.month===reviewMonth&&unresolved(r));}
 function reviewOrder(rows){return [...rows].sort((a,b)=>Number(b.amount)-Number(a.amount)||b.date.localeCompare(a.date)||a.id.localeCompare(b.id));}
+function recurringKey(r){
+ if(r.source!=='ca'||r.kind!=='expense')return '';
+ const t=String(r.description||'').trim().toUpperCase();
+ if(/^DEB\. AUTOM\. DE SERV\. INSTITUTO CULTUR CUOTAS\b/.test(t))return 'colegio';
+ const service=t.match(/^PAGO DE SERVICIOS (METROGAS|EDESUR|AGIP INM\/ABL|AUTONOMOS|OSDE) (\d+)/);
+ if(service)return service[1]+' '+service[2];
+ const insurance=t.match(/^DEB\. AUTOM\. DE SERV\. ALLIANZ POLIZASP (\d+)/);
+ if(insurance)return 'ALLIANZ '+insurance[1];
+ return '';
+}
+function recurringSuggestion(r){
+ const key=recurringKey(r);if(!key)return null;
+ const history=v2.records.filter(x=>x.id!==r.id&&x.date<r.date&&recurringKey(x)===key).map(x=>({x,d:v2.reviews[x.id]})).filter(({d})=>d&&['create','link','exclude'].includes(d.action)).sort((a,b)=>b.x.date.localeCompare(a.x.date));
+ if(!history.length)return null;
+ const choices=history.map(({d})=>{
+  if(d.action==='exclude')return {action:'exclude',note:d.note||''};
+  const linked=d.action==='link'?getLocal('gastos_bw',[]).find(g=>g.id===d.appId):null;
+  return {action:'create',category:linked?.cat||d.category,person:linked?.quien||d.person,medium:linked?.medio||d.medium,note:linked?.nota||d.note||''};
+ }).filter(d=>d.action==='exclude'||d.category&&d.person&&d.medium);
+ if(!choices.length)return null;
+ const first=choices[0],signature=d=>JSON.stringify([d.action,d.category,d.person,d.medium]);
+ if(choices.some(d=>signature(d)!==signature(first)))return null;
+ return first;
+}
 function debitDefaults(r,decision={}){
  const debit=r.source==='ca'&&r.kind==='expense'&&r.amount>0&&/^COMPRA\s+D[EÉ]BITO\b/i.test(r.description||'');
  const cards=debit?(r.description.match(/\b\d{4}[Xx*•]{4,}\d{2,4}\b/g)||[]):[];
@@ -1241,8 +1265,8 @@ function renderReview(){
  const target=document.getElementById('review-card');
  target.classList.toggle('review-deferred',!!r&&v2.reviews[r.id]?.action==='defer');
  if(!r){target.innerHTML=`<h3>${rows.length?'Dejaste '+rows.length+' para después':'Terminaste esta revisión'}</h3><p class="cat-status">${rows.length?'Siguen pendientes. Podés retomarlos cuando quieras.':'Los movimientos revisados conservan su categoría y detalle.'}</p>${rows.length?'<button class="v2-primary" onclick="reviewSkipped.clear();renderReview()">Retomar pendientes</button>':''}`;return;}
- const d=v2.reviews[r.id]||{},matches=candidates(r),defaults=debitDefaults(r,d);
- target.innerHTML=`${d.action==='defer'?'<p class="review-later-label">Dejado para después</p><p class="cat-status">Este gasto sigue pendiente. Conservamos los datos que habías elegido.</p>':''}<p class="cat-status">${escapeText(r.date.split('-').reverse().join('/'))}${r.person?' · '+escapeText(r.person):''}</p><h2 class="review-amount">${money(r.amount)}</h2><p class="review-description">${escapeText(r.description)}</p><p class="cat-status">${escapeText(r.basis||'')}${r.suggestedCategory?' · Categoría sugerida: '+escapeText(r.suggestedCategory):''}</p>
+ const saved=v2.reviews[r.id],matches=candidates(r),suggestion=!saved&&!matches.length?recurringSuggestion(r):null,d=saved||suggestion||{},defaults=debitDefaults(r,d);
+ target.innerHTML=`${suggestion?'<p class="cat-status">'+(suggestion.action==='exclude'?'Sugerencia histórica: dejar fuera. Confirmá si sigue siendo reintegrable.':'Sugerencia histórica: campos precompletados. Confirmá o corregí.')+'</p>':''}${d.action==='defer'?'<p class="review-later-label">Dejado para después</p><p class="cat-status">Este gasto sigue pendiente. Conservamos los datos que habías elegido.</p>':''}<p class="cat-status">${escapeText(r.date.split('-').reverse().join('/'))}${r.person?' · '+escapeText(r.person):''}</p><h2 class="review-amount">${money(r.amount)}</h2><p class="review-description">${escapeText(r.description)}</p><p class="cat-status">${escapeText(r.basis||'')}${r.suggestedCategory?' · Categoría sugerida: '+escapeText(r.suggestedCategory):''}</p>
  ${matches.length?'<label class="field-label" for="review-match">Posibles cargas en la app · confirmar</label><select id="review-match" onchange="useMatchedExpenseAmount()"><option value="">Elegí una coincidencia</option>'+matches.map(m=>`<option value="${escapeText(m._id)}">${escapeText(candidateLabel(m,matches))}</option>`).join('')+'</select>'+(new Set(matches.map(candidateKey)).size<matches.length?'<p class="cat-status">Hay cargas con los mismos datos en la planilla. Vincular elige una sola; las otras copias quedan para revisar.</p>':'')+'<button class="v2-secondary" onclick="resolveReview(\'link\')">Ya está cargado: vincular</button>':'<p class="cat-status">No hay una coincidencia por importe y fecha. Revisá el concepto antes de cargarlo.</p>'}
  <label class="field-label" for="review-category">Categoría</label><select id="review-category"><option value="">Elegí una categoría</option>${catalog().map(c=>`<option value="${escapeText(c)}" ${d.category===c?'selected':''}>${escapeText(c)}</option>`).join('')}</select>
  <details class="v2-new"><summary>Crear una categoría</summary><input id="review-new-category" placeholder="Nombre de la categoría" maxlength="60"><button class="v2-secondary" onclick="createFromReview()">Crear y usar</button></details>
