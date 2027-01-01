@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gastos">
-<meta name="gw-version" content="2026.12.11.1">
+<meta name="gw-version" content="2027.01.01.1">
 <title>Gastos Williams</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
 <style>
@@ -216,7 +216,7 @@ body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
       <h1>Gastos Williams</h1>
       <p id="header-sub">Cargando...</p>
     </div>
-    <div class="sync-dot" id="sync-dot"></div><button type="button" id="gw-update" style="border:0;background:transparent;color:var(--accent);font-size:11px;padding:5px;cursor:pointer" title="Actualizar aplicación">↻ Actualizar<br><span id="gw-version-label">v2026.12.11.1</span></button>
+    <div class="sync-dot" id="sync-dot"></div><button type="button" id="gw-update" style="border:0;background:transparent;color:var(--accent);font-size:11px;padding:5px;cursor:pointer" title="Actualizar aplicación">↻ Actualizar<br><span id="gw-version-label">v2027.01.01.1</span></button>
   </div>
 
   <!-- TABS -->
@@ -1266,7 +1266,9 @@ function renderReview(){
  const target=document.getElementById('review-card');
  target.classList.toggle('review-deferred',!!r&&v2.reviews[r.id]?.action==='defer');
  if(!r){target.innerHTML=`<h3>${rows.length?'Dejaste '+rows.length+' para después':'Terminaste esta revisión'}</h3><p class="cat-status">${rows.length?'Siguen pendientes. Podés retomarlos cuando quieras.':'Los movimientos revisados conservan su categoría y detalle.'}</p>${rows.length?'<button class="v2-primary" onclick="reviewSkipped.clear();renderReview()">Retomar pendientes</button>':''}`;return;}
- const saved=v2.reviews[r.id],matches=candidates(r),suggestion=!saved&&!matches.length?recurringSuggestion(r):null,d=saved||suggestion||{},defaults=debitDefaults(r,d);
+ const saved=v2.reviews[r.id],matches=candidates(r),suggestion=!saved&&!matches.length?recurringSuggestion(r):null,d={...(saved||suggestion||{})};
+ if(!d.category&&/FARMACITY/i.test(r.description||''))d.category='Farmacia';
+ const defaults=debitDefaults(r,d);
  target.innerHTML=`${suggestion?'<p class="cat-status">'+(suggestion.action==='exclude'?'Sugerencia histórica: dejar fuera. Confirmá si sigue siendo reintegrable.':'Sugerencia histórica: campos precompletados. Confirmá o corregí.')+'</p>':''}${d.action==='defer'?'<p class="review-later-label">Dejado para después</p><p class="cat-status">Este gasto sigue pendiente. Conservamos los datos que habías elegido.</p>':''}<p class="cat-status">${escapeText(r.date.split('-').reverse().join('/'))}</p>${r.person?'<p style="font-size:20px;font-weight:700;margin:8px 0 4px;">'+escapeText(r.person)+'</p>':''}<h2 class="review-amount">${money(r.amount)}</h2><p class="review-description">${escapeText(r.description)}</p><p class="cat-status">${escapeText(r.basis||'')}${r.suggestedCategory?' · Categoría sugerida: '+escapeText(r.suggestedCategory):''}</p>
  ${matches.length?'<label class="field-label" for="review-match">Posibles cargas en la app · confirmar</label><select id="review-match" onchange="useMatchedExpenseAmount()"><option value="">Elegí una coincidencia</option>'+matches.map(m=>`<option value="${escapeText(m._id)}">${escapeText(candidateLabel(m,matches))}</option>`).join('')+'</select>'+(new Set(matches.map(candidateKey)).size<matches.length?'<p class="cat-status">Hay cargas con los mismos datos en la planilla. Vincular elige una sola; las otras copias quedan para revisar.</p>':'')+'<button class="v2-secondary" onclick="resolveReview(\'link\')">Ya está cargado: vincular</button>':'<p class="cat-status">No hay una coincidencia por importe y fecha. Revisá el concepto antes de cargarlo.</p>'}
  <label class="field-label" for="review-category">Categoría</label><select id="review-category"><option value="">Elegí una categoría</option>${catalog().map(c=>`<option value="${escapeText(c)}" ${d.category===c?'selected':''}>${escapeText(c)}</option>`).join('')}</select>
